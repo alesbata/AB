@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="UTF-8">
+    <title>ČSOB - Modelace a Nutné NOI</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 20px; background-color: #f0f2f5; color: #333; }
+        .container { max-width: 1200px; margin: auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); }
+        h1 { color: #003e6a; margin-top: 0; border-bottom: 3px solid #003e6a; padding-bottom: 10px; }
+        
+        .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 15px; margin-bottom: 25px; background: #f8f9fa; padding: 20px; border-radius: 8px; border: 1px solid #dee2e6; }
+        .control-group { display: flex; flex-direction: column; }
+        label { font-weight: bold; margin-bottom: 5px; font-size: 0.85em; color: #495057; }
+        select, input { padding: 10px; border-radius: 5px; border: 1px solid #ced4da; font-size: 1em; }
+
+        .summary-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px; margin-bottom: 25px; }
+        .card { padding: 15px; border-radius: 8px; text-align: center; color: white; background: #003e6a; }
+        .card span { display: block; font-size: 0.8em; opacity: 0.9; text-transform: uppercase; }
+        .card strong { font-size: 1.2em; }
+        .card.noi { background: #d9534f; }
+
+        table { width: 100%; border-collapse: collapse; background: white; }
+        th { background-color: #003e6a; color: white; padding: 12px; font-size: 0.9em; position: sticky; top: 0; }
+        td { border: 1px solid #dee2e6; padding: 10px; text-align: right; font-size: 0.9em; }
+        tr:nth-child(even) { background-color: #f8f9fa; }
+        tr:hover { background-color: #e9ecef; }
+        
+        .year-col { text-align: center; font-weight: bold; }
+        .noi-col { font-weight: bold; color: #d9534f; background-color: #fff5f5; }
+        .ltv-col { color: #0056b3; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>Finanční model & Analýza výnosnosti (NOI)</h1>
+    
+    <div class="controls">
+        <div class="control-group">
+            <label>Výše úvěru (tis. Kč)</label>
+            <input type="number" id="amount" value="300000" oninput="updateModel()">
+        </div>
+        <div class="control-group">
+            <label>Splatnost (roky)</label>
+            <select id="period" onchange="updateModel()">
+                <option value="10">10 let</option>
+                <option value="15">15 let</option>
+                <option value="20" selected>20 let</option>
+                <option value="25">25 let</option>
+            </select>
+        </div>
+        <div class="control-group">
+            <label>Úrok (% p.a.)</label>
+            <input type="number" id="rate" value="4.75" step="0.05" oninput="updateModel()">
+        </div>
+        <div class="control-group">
+            <label>Odhad ceny (tis. Kč)</label>
+            <input type="number" id="valuation" value="500000" oninput="updateModel()">
+        </div>
+        <div class="control-group">
+            <label>Bankovní DSCR</label>
+            <input type="number" id="dscr" value="1.20" step="0.05" oninput="updateModel()">
+        </div>
+    </div>
+
+    <div class="summary-cards">
+        <div class="card"><span>Celkem zaplatíte</span><strong id="sumTotal">0</strong></div>
+        <div class="card"><span>Přeplatek na úrocích</span><strong id="sumInterest">0</strong></div>
+        <div class="card noi"><span>Nutné roční NOI (průměr)</span><strong id="avgNoi">0</strong></div>
+        <div class="card" style="background:#28a745"><span>Počáteční LTV</span><strong id="startLtv">0%</strong></div>
+    </div>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Rok</th>
+                <th>Jistina / rok</th>
+                <th>Úrok / rok</th>
+                <th>Dluhová služba (DS)</th>
+                <th>Zůstatek k 31.12.</th>
+                <th>LTV</th>
+                <th style="background:#d9534f">Nutné NOI (pro DSCR)</th>
+            </tr>
+        </thead>
+        <tbody id="tableBody"></tbody>
+    </table>
+</div>
+
+<script>
+    function updateModel() {
+        const principal = parseFloat(document.getElementById('amount').value) || 0;
+        const years = parseInt(document.getElementById('period').value);
+        const rate = (parseFloat(document.getElementById('rate').value) || 0) / 100;
+        const valuation = parseFloat(document.getElementById('valuation').value) || 1;
+        const dscr = parseFloat(document.getElementById('dscr').value) || 1.2;
+        
+        const tbody = document.getElementById('tableBody');
+        tbody.innerHTML = '';
+
+        let currentBalance = principal;
+        const yearlyPrincipalRepayment = principal / years;
+        
+        let totalInterest = 0;
+        let totalNoi = 0;
+        let yearsActive = 0;
+
+        for (let year = 2026; year <= 2046; year++) {
+            if (currentBalance <= 0 && year > 2026) break;
+
+            let interestYear = currentBalance * rate;
+            let actualPrincipal = Math.min(yearlyPrincipalRepayment, currentBalance);
+            let ds = actualPrincipal + interestYear;
+            let noiRequired = ds * dscr;
+            
+            currentBalance -= actualPrincipal;
+            let ltv = (currentBalance / valuation) * 100;
+
+            totalInterest += interestYear;
+            if (actualPrincipal > 0) {
+                totalNoi += noiRequired;
+                yearsActive++;
+            }
+
+            const row = `<tr>
+                <td class="year-col">${year}</td>
+                <td>${Math.round(actualPrincipal).toLocaleString()}</td>
+                <td>${Math.round(interestYear).toLocaleString()}</td>
+                <td>${Math.round(ds).toLocaleString()}</td>
+                <td>${Math.round(Math.max(0, currentBalance)).toLocaleString()}</td>
+                <td class="ltv-col">${ltv.toFixed(1)} %</td>
+                <td class="noi-col">${Math.round(noiRequired).toLocaleString()}</td>
+            </tr>`;
+            tbody.innerHTML += row;
+        }
+
+        document.getElementById('sumTotal').innerText = Math.round((principal + totalInterest)).toLocaleString() + " tis. Kč";
+        document.getElementById('sumInterest').innerText = Math.round(totalInterest).toLocaleString() + " tis. Kč";
+        document.getElementById('avgNoi').innerText = Math.round(totalNoi / (yearsActive || 1)).toLocaleString() + " tis. Kč";
+        document.getElementById('startLtv').innerText = ((principal / valuation) * 100).toFixed(1) + "%";
+    }
+
+    window.onload = updateModel;
+</script>
+</body>
+</html>
